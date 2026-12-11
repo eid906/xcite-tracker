@@ -18,11 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("DATA_DIR", ROOT / "docs" / "data"))
 TODAY = os.environ.get("SNAPSHOT_DATE") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
 CONCURRENCY = 4
+TEST = len(sys.argv) > 1 and sys.argv[1] == "test"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
       "Accept-Language": "en-US,en;q=0.9"}
 AVAIL = re.compile(r'itemprop="availability"\s+content="[^"]*/(\w+)"', re.I)
 PRICE = re.compile(r'itemprop="price"\s+content="([\d.]+)"', re.I)
 OOS = {"outofstock", "soldout", "discontinued"}
+# the visible label (an element, not the translations JSON, which has the same words after a colon)
+OOS_LABEL = re.compile(r'>\s*(Out of stock online|Out Of Stock|Out of stock|Discontinued|pdp_product_outofstock_label|pdp_product_discontinued_label)\s*<')
 
 
 async def check(session, sem, url):
@@ -34,9 +37,15 @@ async def check(session, sem, url):
                         await asyncio.sleep(10 * (i + 1))
                         continue
                     html = await r.text(errors="ignore")
-                    a, p = AVAIL.search(html), PRICE.search(html)
+                    a, p, lab = AVAIL.search(html), PRICE.search(html), OOS_LABEL.search(html)
+                    avail = a.group(1) if a else None
+                    if lab:
+                        avail = "OutOfStock"
+                    if TEST and "macbook-air-m3" in url:
+                        for m in list(re.finditer(r"out of stock", html, re.I))[:6]:
+                            print("   MAC CTX:", re.sub(r"\s+", " ", html[max(0, m.start() - 120): m.start() + 60]))
                     await asyncio.sleep(0.7)
-                    return url, r.status, (a.group(1) if a else None), (float(p.group(1)) if p else None)
+                    return url, r.status, (avail if p or a else None), (float(p.group(1)) if p else None)
             except Exception:
                 await asyncio.sleep(5 * (i + 1))
         return url, None, None, None
@@ -51,7 +60,8 @@ async def main():
     if test:
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
         mac = [p for p in P.values() if "macbook-air-m3-8gb-ram-256gb-ssd-15-3-inch-2024-starlight" in p["url"]]
-        targets = mac + targets[:n]
+        disc = [p for p in P.values() if (p["history"][-1][2] or 0) > p["history"][-1][1]]
+        targets = mac + targets[:n] + disc[:n]
     print(f"Checking stock for {len(targets)} products")
     sem = asyncio.Semaphore(CONCURRENCY)
     by_url = {p["url"]: p for p in targets}
