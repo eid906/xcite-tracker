@@ -23,20 +23,16 @@ async def archived():
                 print("  PRICE:", re.sub(r"\s+", " ", html[max(0, m.start() - 60): m.start() + 120]))
 
 async def live():
+    url = "https://www.xcite.com/apple-macbook-air-m3-8gb-ram-256gb-ssd-15-3-inch-2024-starlight/p"
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         pg = await b.new_page(viewport={"width": 1366, "height": 900})
-        await pg.goto(LIVE_LIST, wait_until="networkidle", timeout=90000)
-        for _ in range(15):
-            n = await pg.evaluate(f"() => document.querySelectorAll('a[href*=\"{LIVE_MATCH}\"]').length")
-            if n: break
-            await pg.evaluate("window.scrollTo(0, document.body.scrollHeight)"); await pg.wait_for_timeout(1500)
-        txt = await pg.evaluate(f"""() => {{
-            const a = document.querySelector('a[href*="{LIVE_MATCH}"]'); if (!a) return 'NOT FOUND';
-            let c = a; for (let i = 0; i < 8 && c && !/KD/.test(c.innerText || ''); i++) c = c.parentElement;
-            return (c ? c.innerText : '') + '\\n--- HTML ---\\n' + (c ? c.outerHTML.slice(0, 2500) : '');
-        }}""")
-        print("\n### LIVE CARD\n", txt)
+        await pg.goto(url, wait_until="networkidle", timeout=90000)
+        await pg.wait_for_timeout(3000)
+        txt = await pg.evaluate("() => document.body.innerText")
+        print("\n### LIVE PRODUCT PAGE", pg.url)
+        for m in list(re.finditer(r"KD|stock|price", txt, re.I))[:15]:
+            print("  LIVE:", re.sub(r"\s+", " ", txt[max(0, m.start() - 80): m.start() + 60]))
         await b.close()
 
-asyncio.run(archived()); asyncio.run(live())
+asyncio.run(live())

@@ -133,6 +133,9 @@ async def product_history(session, sem, url, ts):
             if not html:
                 continue
             price, was, how = extract(html)
+            avail = re.search(r'itemprop="availability"\s+content="[^"]*/(\w+)"', html, re.I)
+            if avail and avail.group(1).lower() in ("outofstock", "soldout", "discontinued"):
+                continue  # an out-of-stock page's price is not a real selling price
             if price:
                 out.append([f"{t[:4]}-{t[4:6]}-{t[6:8]}", round(price, 3), round(was, 3) if was else None, "a"])
             await asyncio.sleep(0.5)
