@@ -19,6 +19,7 @@ DATA = ROOT / "docs" / "data"
 CDX = "https://web.archive.org/cdx/search/cdx"
 MAX_SNAPS = 40          # per product, spread over time
 CONCURRENCY = 4
+TIME_BUDGET = 270 * 60  # stop and save before the GitHub job limit; next run continues
 UA = {"User-Agent": "xcite-price-history-research/1.0 (github.com/eid906/xcite-tracker)"}
 
 PRICE_PATTERNS = [
@@ -123,6 +124,9 @@ async def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "probe"
     db = json.loads((DATA / "products.json").read_text(encoding="utf-8"))
     items = list(db["products"].items())
+    if mode == "run":  # skip products already checked in an earlier run
+        items = [kv for kv in items if not kv[1].get("archive_checked")]
+        print(f"{len(items)} products left to check")
     if mode == "probe":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 15
         # most likely to be archived: iPhones, PlayStation, big TVs
@@ -148,9 +152,14 @@ async def main():
                         print("   len", len(html), "url", url)
                         for m in list(re.finditer(r'price|KD', html, re.I))[:8]:
                             print("   CTX:", re.sub(r"\s+", " ", html[max(0, m.start() - 120): m.start() + 160]))
-            elif pts:
-                found += 1
-                added += merge(p, pts)
+            else:
+                p["archive_checked"] = True
+                if pts:
+                    found += 1
+                    added += merge(p, pts)
+            if mode == "run" and time.time() - t0 > TIME_BUDGET:
+                print("Time budget reached; saving progress. Run again to continue.")
+                break
             if done % 100 == 0:
                 print(f"{done}/{len(items)} done, {found} with archive prices, {int(time.time() - t0)}s")
     if mode == "run":
