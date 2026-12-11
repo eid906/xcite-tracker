@@ -21,12 +21,12 @@ def analyze_product(pid, p):
     h = p["history"]  # [[date, price, was], ...] only when something changed
     alerts = []
     for i in range(1, len(h)):
-        date, price, was = h[i]
+        date, price, was = h[i][0], h[i][1], h[i][2]
         prev_price = h[i - 1][1]
         # 1) Price raised, then a discount within LOOKBACK days
         if price >= prev_price * (1 + MIN_RAISE):
             for j in range(i + 1, len(h)):
-                d2, p2, w2 = h[j]
+                d2, p2, w2 = h[j][0], h[j][1], h[j][2]
                 if (d(d2) - d(date)).days > LOOKBACK:
                     break
                 if p2 < price:  # discounted after the raise

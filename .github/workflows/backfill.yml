@@ -1,0 +1,41 @@
+name: Backfill old prices from the Internet Archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe (test on a few products) or run (all products)"
+        default: probe
+
+permissions:
+  contents: write
+
+concurrency: daily-prices
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiohttp==3.11.11
+      - name: Probe
+        if: github.event.inputs.mode != 'run'
+        run: python scraper/backfill.py probe 15
+      - name: Backfill
+        if: github.event.inputs.mode == 'run'
+        run: |
+          python scraper/backfill.py run
+          python scraper/analyze.py
+      - name: Save data
+        if: github.event.inputs.mode == 'run'
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git pull --rebase
+          git add docs/data
+          git diff --cached --quiet || git commit -m "Archive prices"
+          git push

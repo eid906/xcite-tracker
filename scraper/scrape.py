@@ -177,7 +177,7 @@ def merge(items):
         h = p["history"]
         if h and h[-1][0] == TODAY:
             h[-1] = point
-        elif not h or h[-1][1:] != point[1:]:
+        elif not h or h[-1][1:3] != point[1:3]:
             h.append(point)
     db["updated"] = TODAY
     db["count_today"] = len(seen)
