@@ -70,13 +70,13 @@ async def get(session, url, params=None, tries=5, timeout=60):
                     return None
                 return await r.text(errors="ignore")
         except Exception:
-            await asyncio.sleep(3 * (i + 1))
+            await asyncio.sleep(10 * (i + 1))
     return None
 
 
 async def bulk_index(session):
     """One paged CDX query for every archived Xcite product page (…/p) -> {product path: [timestamps]}."""
-    index, resume, pages = {}, None, 0
+    index, resume, pages, complete = {}, None, 0, True
     while True:
         params = [("url", "xcite.com/"), ("matchType", "prefix"), ("output", "json"),
                   ("fl", "timestamp,original"), ("filter", "statuscode:200"),
@@ -84,9 +84,10 @@ async def bulk_index(session):
                   ("limit", "20000"), ("showResumeKey", "true")]
         if resume:
             params.append(("resumeKey", resume))
-        txt = await get(session, CDX, params, tries=6, timeout=300)
+        txt = await get(session, CDX, params, tries=8, timeout=300)
         if txt is None:
-            print("CDX index request failed")
+            print("CDX index request failed; index is incomplete")
+            complete = False
             break
         try:
             rows = json.loads(txt) if txt.strip() else []
@@ -121,7 +122,7 @@ async def bulk_index(session):
             step = len(ts) / MAX_SNAPS
             ts = [ts[int(i * step)] for i in range(MAX_SNAPS)]
         out[path] = ts
-    return out
+    return out, complete
 
 
 async def product_history(session, sem, url, ts):
@@ -164,14 +165,14 @@ async def main():
     t0 = time.time()
     added = found = 0
     async with aiohttp.ClientSession(headers=UA) as session:
-        index = await bulk_index(session)
+        index, complete = await bulk_index(session)
         print(f"Archive has {len(index)} Xcite product pages ({int(time.time() - t0)}s)")
         todo = []
         for pid, p in items:
             ts = index.get(urlparse(p["url"]).path.rstrip("/"), [])
             if ts:
                 todo.append((pid, p, ts))
-            elif mode == "run":
+            elif mode == "run" and complete:  # only skip next time if the index was complete
                 p["archive_checked"] = True
         print(f"{len(todo)} of {len(items)} tracked products have archived copies, "
               f"{sum(len(t) for _, _, t in todo)} snapshots to read")
