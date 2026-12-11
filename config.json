@@ -1,10 +1,30 @@
 {
   "_note": "Add or remove categories here. Run the workflow once with mode=discover to print every category link on the site.",
   "categories": [
-    { "name": "لابتوبات", "url": "https://www.xcite.com/laptops/c" },
-    { "name": "جوالات", "url": "https://www.xcite.com/mobile-phones/c" },
-    { "name": "تلفزيونات", "url": "https://www.xcite.com/televisions/c" },
-    { "name": "ألعاب", "url": "https://www.xcite.com/gaming/c" }
+    {
+      "name": "لابتوبات",
+      "url": "https://www.xcite.com/laptops/c"
+    },
+    {
+      "name": "جوالات",
+      "url": "https://www.xcite.com/mobile-phones/c"
+    },
+    {
+      "name": "آيفون",
+      "url": "https://www.xcite.com/apple-iphone/c"
+    },
+    {
+      "name": "تلفزيونات",
+      "url": "https://www.xcite.com/televisions/c"
+    },
+    {
+      "name": "ألعاب",
+      "url": "https://www.xcite.com/gaming/c"
+    },
+    {
+      "name": "بلايستيشن",
+      "url": "https://www.xcite.com/playstation-consoles/c"
+    }
   ],
   "max_pages": 60,
   "delay_seconds": 2,
