@@ -148,12 +148,13 @@ async def main():
             pid, p = by_url[url]
             if mode == "probe":
                 print(f"{p['name'][:50]} | snapshots={len(ts)} | prices={pts[:6]}")
-                if ts and not pts:
+                if ts and done <= 15:
                     async with sem:
                         html = await get(session, f"https://web.archive.org/web/{ts[-1]}id_/{url}")
                     if html:
-                        i = html.find("price")
-                        print("   no price parsed; snippet:", re.sub(r"\s+", " ", html[max(0, i - 200): i + 300]))
+                        print("   len", len(html), "url", url)
+                        for m in list(re.finditer(r'price|KD', html, re.I))[:8]:
+                            print("   CTX:", re.sub(r"\s+", " ", html[max(0, m.start() - 120): m.start() + 160]))
             elif pts:
                 found += 1
                 added += merge(p, pts)
