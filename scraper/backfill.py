@@ -11,13 +11,14 @@ import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import aiohttp
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data"
 CDX = "https://web.archive.org/cdx/search/cdx"
-MAX_SNAPS = 40          # per product, spread over time
+MAX_SNAPS = 15          # per product, spread over time
 CONCURRENCY = 4
 TIME_BUDGET = 270 * 60  # stop and save before the GitHub job limit; next run continues
 UA = {"User-Agent": "xcite-price-history-research/1.0 (github.com/eid906/xcite-tracker)"}
@@ -58,10 +59,10 @@ def extract(html):
     return price, was, how
 
 
-async def get(session, url, params=None, tries=5):
+async def get(session, url, params=None, tries=5, timeout=60):
     for i in range(tries):
         try:
-            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=60)) as r:
+            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
                 if r.status in (429, 503):
                     await asyncio.sleep(10 * (i + 1))
                     continue
@@ -73,27 +74,58 @@ async def get(session, url, params=None, tries=5):
     return None
 
 
-async def snapshots(session, url):
-    txt = await get(session, CDX, {
-        "url": url, "output": "json", "fl": "timestamp,statuscode",
-        "filter": "statuscode:200", "collapse": "timestamp:8",
-    })
-    if not txt:
-        return []
-    try:
-        rows = json.loads(txt)[1:]
-    except Exception:
-        return []
-    ts = [r[0] for r in rows]
-    if len(ts) > MAX_SNAPS:  # spread evenly over time
-        step = len(ts) / MAX_SNAPS
-        ts = [ts[int(i * step)] for i in range(MAX_SNAPS)]
-    return ts
+async def bulk_index(session):
+    """One paged CDX query for every archived Xcite product page (…/p) -> {product path: [timestamps]}."""
+    index, resume, pages = {}, None, 0
+    while True:
+        params = [("url", "xcite.com/"), ("matchType", "prefix"), ("output", "json"),
+                  ("fl", "timestamp,original"), ("filter", "statuscode:200"),
+                  ("filter", "original:.*/p/?$"), ("from", "2023"),
+                  ("limit", "20000"), ("showResumeKey", "true")]
+        if resume:
+            params.append(("resumeKey", resume))
+        txt = await get(session, CDX, params, tries=6, timeout=300)
+        if txt is None:
+            print("CDX index request failed")
+            break
+        try:
+            rows = json.loads(txt) if txt.strip() else []
+        except Exception:
+            print("CDX returned non-JSON:", txt[:200])
+            break
+        pages += 1
+        resume = None
+        if rows and rows[0] == ["timestamp", "original"]:
+            rows = rows[1:]
+        if len(rows) >= 2 and rows[-2] == [] and len(rows[-1]) == 1:
+            resume = rows[-1][0]
+            rows = rows[:-2]
+        for r in rows:
+            if len(r) < 2:
+                continue
+            ts, orig = r
+            path = urlparse(orig).path.rstrip("/")
+            index.setdefault(path, set()).add(ts[:8] + ts[8:14])
+        print(f"index page {pages}: {len(rows)} rows, {len(index)} product pages so far")
+        if not resume:
+            break
+        await asyncio.sleep(2)
+    # one snapshot per day, spread over time
+    out = {}
+    for path, tss in index.items():
+        byday = {}
+        for t in sorted(tss):
+            byday.setdefault(t[:8], t)
+        ts = list(byday.values())
+        if len(ts) > MAX_SNAPS:
+            step = len(ts) / MAX_SNAPS
+            ts = [ts[int(i * step)] for i in range(MAX_SNAPS)]
+        out[path] = ts
+    return out
 
 
-async def product_history(session, sem, url):
+async def product_history(session, sem, url, ts):
     async with sem:
-        ts = await snapshots(session, url)
         out = []
         for t in ts:
             html = await get(session, f"https://web.archive.org/web/{t}id_/{url}")
@@ -127,17 +159,26 @@ async def main():
     if mode == "run":  # skip products already checked in an earlier run
         items = [kv for kv in items if not kv[1].get("archive_checked")]
         print(f"{len(items)} products left to check")
-    if mode == "probe":
-        n = int(sys.argv[2]) if len(sys.argv) > 2 else 15
-        # most likely to be archived: iPhones, PlayStation, big TVs
-        items.sort(key=lambda kv: (kv[1]["category"] not in ("آيفون", "بلايستيشن"), kv[0]))
-        items = items[:n]
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 15
     sem = asyncio.Semaphore(CONCURRENCY)
     t0 = time.time()
     added = found = 0
     async with aiohttp.ClientSession(headers=UA) as session:
-        tasks = [product_history(session, sem, p["url"]) for _, p in items]
-        by_url = {p["url"]: (pid, p) for pid, p in items}
+        index = await bulk_index(session)
+        print(f"Archive has {len(index)} Xcite product pages ({int(time.time() - t0)}s)")
+        todo = []
+        for pid, p in items:
+            ts = index.get(urlparse(p["url"]).path.rstrip("/"), [])
+            if ts:
+                todo.append((pid, p, ts))
+            elif mode == "run":
+                p["archive_checked"] = True
+        print(f"{len(todo)} of {len(items)} tracked products have archived copies, "
+              f"{sum(len(t) for _, _, t in todo)} snapshots to read")
+        if mode == "probe":
+            todo = todo[:n]
+        tasks = [asyncio.ensure_future(product_history(session, sem, p["url"], ts)) for _, p, ts in todo]
+        by_url = {p["url"]: (pid, p) for pid, p, _ in todo}
         done = 0
         for fut in asyncio.as_completed(tasks):
             url, ts, pts = await fut
@@ -145,13 +186,6 @@ async def main():
             pid, p = by_url[url]
             if mode == "probe":
                 print(f"{p['name'][:50]} | snapshots={len(ts)} | prices={pts[:6]}")
-                if ts and done <= 15:
-                    async with sem:
-                        html = await get(session, f"https://web.archive.org/web/{ts[-1]}id_/{url}")
-                    if html:
-                        print("   len", len(html), "url", url)
-                        for m in list(re.finditer(r'price|KD', html, re.I))[:8]:
-                            print("   CTX:", re.sub(r"\s+", " ", html[max(0, m.start() - 120): m.start() + 160]))
             else:
                 p["archive_checked"] = True
                 if pts:
@@ -160,8 +194,10 @@ async def main():
             if mode == "run" and time.time() - t0 > TIME_BUDGET:
                 print("Time budget reached; saving progress. Run again to continue.")
                 break
-            if done % 100 == 0:
-                print(f"{done}/{len(items)} done, {found} with archive prices, {int(time.time() - t0)}s")
+            if done % 50 == 0:
+                print(f"{done}/{len(todo)} done, {found} with archive prices, {int(time.time() - t0)}s")
+        for t in tasks:
+            t.cancel()
     if mode == "run":
         (DATA / "products.json").write_text(json.dumps(db, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"Added {added} archived price points to {found} products")
