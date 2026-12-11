@@ -38,6 +38,11 @@ jobs:
         if: github.event.inputs.mode != 'discover'
         run: python scraper/scrape.py
 
+      - name: Check stock on product pages
+        if: github.event.inputs.mode != 'discover'
+        continue-on-error: true
+        run: python scraper/stock.py
+
       - name: Analyze
         if: github.event.inputs.mode != 'discover'
         run: python scraper/analyze.py

@@ -155,7 +155,7 @@ function open(id) {
   const p = DB.products[id]; if (!p) return;
   dName.textContent = p.name; dLink.href = p.url;
   const pts = daily(p);
-  dRows.innerHTML = [...p.history].reverse().map(h => `<tr><td>${h[0]}${h[3] === 'a' ? ' <span class="tag warn">من الأرشيف</span>' : ''}</td><td>${KD(h[1])}</td><td>${KD(h[2])}</td></tr>`).join('');
+  dRows.innerHTML = [...p.history].reverse().map(h => `<tr><td>${h[0]}${h[3] === 'a' ? ' <span class="tag warn">من الأرشيف</span>' : ''}${h[3] === 'x' ? ' <span class="tag">غير متوفر</span>' : ''}</td><td>${KD(h[1])}</td><td>${KD(h[2])}</td></tr>`).join('');
   chart && chart.destroy();
   chart = new Chart(document.getElementById('chart'), {
     type: 'line',

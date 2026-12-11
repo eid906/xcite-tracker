@@ -29,8 +29,11 @@ def pct(a, b):
 
 
 def analyze_product(pid, p):
-    h = p["history"]  # [[date, price, was, ("a" if from the archive)], ...] change points only
+    # [[date, price, was, ("a" archive | "x" out of stock)], ...] change points only
+    h = [x for x in p["history"] if not (len(x) > 3 and x[3] == "x")]
     alerts = []
+    if not h:
+        return alerts
 
     # 1) raise, then a "sale" soon after (latest occurrence only)
     latest = None
@@ -52,7 +55,7 @@ def analyze_product(pid, p):
         alerts.append(latest)
 
     date, price, was = h[-1][0], h[-1][1], h[-1][2]
-    if not (was and was > price):
+    if p.get("in_stock") is False or not (was and was > price):
         return alerts
 
     # 2) discounted now, but dearer than a price seen in the last RECENT_DAYS days
