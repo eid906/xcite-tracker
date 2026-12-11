@@ -22,13 +22,12 @@ CONCURRENCY = 4
 UA = {"User-Agent": "xcite-price-history-research/1.0 (github.com/eid906/xcite-tracker)"}
 
 PRICE_PATTERNS = [
-    # JSON-LD / embedded JSON
-    re.compile(r'"price"\s*:\s*"?([\d.]+)"?'),
-    re.compile(r'product:price:amount"\s+content="([\d.]+)"'),
-    re.compile(r'itemprop="price"\s+content="([\d.]+)"'),
+    re.compile(r'itemprop="price"\s+content="([\d.]+)"', re.I),
+    re.compile(r'product:price:amount"\s+content="([\d.]+)"', re.I),
+    re.compile(r'"@type"\s*:\s*"Offer"[^}]*?"price"\s*:\s*"?([\d.]+)', re.I),
 ]
 WAS_PATTERNS = [
-    re.compile(r'"(?:regularPrice|originalPrice|oldPrice|wasPrice|listPrice|basePrice)"\s*:\s*\{?[^}]*?"?(?:value|amount)?"?\s*:?\s*"?([\d.]+)"?'),
+    re.compile(r'line-through[^>]*>\s*([\d,]+\.\d{1,3})\s*KD', re.I),
 ]
 KD = re.compile(r'([\d,]+\.\d{1,3})\s*(?:KD|K\.D|د\.ك)')
 
@@ -50,17 +49,11 @@ def extract(html):
         m = pat.search(html)
         if m:
             try:
-                v = float(m.group(1))
+                v = float(m.group(1).replace(",", ""))
                 if price and v > price:
                     was = v
             except ValueError:
                 pass
-    if price is None:
-        kds = [float(x.replace(",", "")) for x in KD.findall(html)[:6]]
-        if kds:
-            price, how = min(kds), "KD text"
-            if len(kds) > 1 and max(kds) > price and max(kds) < price * 3:
-                was = max(kds)
     return price, was, how
 
 

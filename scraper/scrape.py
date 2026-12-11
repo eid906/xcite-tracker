@@ -54,8 +54,13 @@ EXTRACT_JS = r"""
     let price;
     if (was !== null) { price = prices.find(p => p !== was) ?? prices[0]; }
     else { price = Math.min(...prices); if (prices.length > 1 && Math.max(...prices) > price) was = Math.max(...prices); }
-    const img = card.querySelector('img');
-    const name = (img && img.alt && img.alt.trim()) || (a.getAttribute('title') || '').trim() || (a.innerText || '').trim().split('\n')[0];
+    // badges ("Best Seller", "B1G1 …") are images too, so take the longest text candidate
+    const imgs = [...card.querySelectorAll('img')];
+    const cands = [...imgs.map(i => i.alt || ''), a.getAttribute('title') || '',
+                   ...[...card.querySelectorAll('a[href]')].map(x => (x.innerText || '').trim().split('\n')[0])]
+                  .map(t => t.trim()).filter(t => t && !/KD/.test(t));
+    const name = cands.sort((x, y) => y.length - x.length)[0] || '';
+    const img = imgs.find(i => (i.alt || '').trim() === name) || imgs.sort((x, y) => (y.naturalWidth || 0) - (x.naturalWidth || 0))[0];
     if (!out[key] || (out[key].name || '').length < (name || '').length) {
       out[key] = { url: key, name, price, was, img: img ? (img.currentSrc || img.src) : null,
                    out_of_stock: /out of stock|غير متوفر|نفذ/i.test(text) };
