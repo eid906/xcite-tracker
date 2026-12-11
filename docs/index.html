@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>متتبع أسعار إكسايت</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --muted:#6b7280; --line:#e5e7eb; --accent:#0b6bcb; --bad:#c62828; --warn:#b26a00; --good:#2e7d32; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:20px 16px; }
+  .wrap { max-width:1100px; margin:0 auto; padding:0 16px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  .sub { color:var(--muted); font-size:14px; }
+  .stats { display:flex; gap:12px; margin-top:16px; flex-wrap:wrap; }
+  .stat { background:var(--bg); border-radius:10px; padding:10px 14px; min-width:130px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .tabs { display:flex; gap:8px; margin:20px 0 12px; }
+  .tab { border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:999px; cursor:pointer; font:inherit; }
+  .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  input { flex:1; min-width:200px; }
+  .list { display:grid; gap:8px; margin-bottom:40px; }
+  .row { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; display:flex; gap:12px; align-items:center; cursor:pointer; }
+  .row:hover { border-color:var(--accent); }
+  .row img { width:56px; height:56px; object-fit:contain; flex:none; }
+  .row .main { flex:1; min-width:0; }
+  .row .name { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .meta { color:var(--muted); font-size:13px; margin-top:4px; }
+  .price { text-align:left; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .price b { font-size:16px; }
+  .price s { color:var(--muted); font-size:13px; display:block; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; margin-inline-end:6px; }
+  .tag.bad { background:#fde8e8; color:var(--bad); }
+  .tag.warn { background:#fff4e0; color:var(--warn); }
+  .empty { text-align:center; color:var(--muted); padding:40px; background:var(--card); border-radius:10px; border:1px dashed var(--line); }
+  dialog { border:none; border-radius:14px; width:min(760px, 94vw); padding:20px; }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  .dlg-head { display:flex; justify-content:space-between; gap:12px; align-items:start; }
+  .close { border:none; background:var(--bg); border-radius:8px; padding:6px 10px; cursor:pointer; font:inherit; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:12px; }
+  td, th { padding:6px; border-bottom:1px solid var(--line); text-align:right; font-variant-numeric:tabular-nums; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>متتبع أسعار إكسايت</h1>
+    <div class="sub">يسجل الأسعار كل يوم ويكشف إذا ارتفع السعر قبل العرض، أو إذا كان «السعر قبل الخصم» أعلى من أي سعر بيع فعلي.</div>
+    <div class="stats">
+      <div class="stat"><b id="sProducts">–</b><span>منتج متتبَّع</span></div>
+      <div class="stat"><b id="sFake">–</b><span>منتج بخصم وهمي</span></div>
+      <div class="stat"><b id="sAlerts">–</b><span>تنبيه</span></div>
+      <div class="stat"><b id="sUpdated">–</b><span>آخر تحديث</span></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="tabs">
+    <button class="tab on" data-tab="alerts">التنبيهات</button>
+    <button class="tab" data-tab="all">كل المنتجات</button>
+  </div>
+  <div class="filters">
+    <input id="q" placeholder="ابحث باسم المنتج…">
+    <select id="cat"><option value="">كل الأقسام</option></select>
+    <select id="sort">
+      <option value="recent">الأحدث</option>
+      <option value="changes">الأكثر تغيّراً في السعر</option>
+      <option value="drop">أكبر خصم حالي</option>
+    </select>
+  </div>
+  <div id="list" class="list"></div>
+</div>
+
+<dialog id="dlg">
+  <div class="dlg-head">
+    <div><div id="dName" style="font-weight:700"></div><a id="dLink" target="_blank" rel="noopener">افتح في إكسايت</a></div>
+    <button class="close" onclick="dlg.close()">إغلاق</button>
+  </div>
+  <canvas id="chart" height="140" style="margin-top:12px"></canvas>
+  <table><thead><tr><th>التاريخ</th><th>السعر</th><th>السعر قبل الخصم المعروض</th></tr></thead><tbody id="dRows"></tbody></table>
+</dialog>
+
+<script>
+const KD = v => v == null ? '—' : v.toFixed(3) + ' د.ك';
+let DB = { products:{} }, AL = { alerts:[] }, tab = 'alerts', chart;
+
+async function load() {
+  try { DB = await (await fetch('data/products.json', {cache:'no-store'})).json(); } catch (e) {}
+  try { AL = await (await fetch('data/alerts.json', {cache:'no-store'})).json(); } catch (e) {}
+  const ps = Object.values(DB.products || {});
+  sProducts.textContent = ps.length.toLocaleString('ar');
+  sAlerts.textContent = AL.alerts.length.toLocaleString('ar');
+  sFake.textContent = new Set(AL.alerts.filter(a => a.fake || a.type === 'inflated_was').map(a => a.id)).size.toLocaleString('ar');
+  sUpdated.textContent = DB.updated || '—';
+  [...new Set(ps.map(p => p.category))].sort().forEach(c => cat.add(new Option(c, c)));
+  render();
+}
+
+function alertText(a) {
+  if (a.type === 'raise_then_sale')
+    return `<span class="tag ${a.fake ? 'bad' : 'warn'}">${a.fake ? 'خصم وهمي' : 'رفع قبل العرض'}</span>` +
+      `ارتفع من ${KD(a.before)} إلى ${KD(a.raised)} يوم ${a.raised_on}، ثم «خُصم» إلى ${KD(a.sale)} يوم ${a.sale_on}`;
+  return `<span class="tag bad">سعر قبل الخصم مبالغ فيه</span>` +
+    `يقولون كان ${KD(a.was_shown)} (خصم ${a.claimed_discount_pct}%)، وأعلى سعر بيع فعلي خلال ${AL.lookback_days} يوم كان ${KD(a.max_real)} — الخصم الحقيقي ${a.real_discount_pct}%`;
+}
+
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase(), c = cat.value, s = sort.value;
+  const match = p => (!c || p.category === c) && (!q || (p.name || '').toLowerCase().includes(q));
+  let html = '';
+  if (tab === 'alerts') {
+    const rows = AL.alerts.filter(a => match(a));
+    html = rows.map(a => {
+      const p = DB.products[a.id] || {};
+      return `<div class="row" data-id="${a.id}">${p.img ? `<img src="${p.img}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}
+        <div class="main"><div class="name">${esc(a.name)}</div><div class="meta">${alertText(a)}</div></div></div>`;
+    }).join('') || '<div class="empty">ما في تنبيهات للحين. التنبيهات تطلع بعد كم يوم من التسجيل لما يتجمع تاريخ أسعار كافي.</div>';
+  } else {
+    let rows = Object.entries(DB.products).filter(([, p]) => match(p));
+    const last = p => p.history[p.history.length - 1];
+    if (s === 'changes') rows.sort((a, b) => b[1].history.length - a[1].history.length);
+    else if (s === 'drop') rows.sort((a, b) => disc(last(b[1])) - disc(last(a[1])));
+    else rows.sort((a, b) => (last(b[1])[0]).localeCompare(last(a[1])[0]));
+    html = rows.slice(0, 500).map(([id, p]) => {
+      const [, price, was] = last(p);
+      return `<div class="row" data-id="${id}">${p.img ? `<img src="${p.img}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}
+        <div class="main"><div class="name">${esc(p.name)}</div><div class="meta">${esc(p.category)} · ${p.history.length} تغيير مسجّل${p.in_stock === false ? ' · غير متوفر' : ''}</div></div>
+        <div class="price"><b>${KD(price)}</b>${was ? `<s>${KD(was)}</s>` : ''}</div></div>`;
+    }).join('') || '<div class="empty">ما في منتجات.</div>';
+    if (rows.length > 500) html += `<div class="empty">يظهر أول 500 من ${rows.length}. استخدم البحث للتصفية.</div>`;
+  }
+  list.innerHTML = html;
+}
+const disc = h => h[2] ? (h[2] - h[1]) / h[2] : 0;
+const esc = s => (s || '').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+
+// expand stored changes into one point per day up to the last update
+function daily(p) {
+  const out = [], h = p.history, end = new Date(DB.updated || h[h.length - 1][0]);
+  for (let i = 0; i < h.length; i++) {
+    const stop = i + 1 < h.length ? new Date(h[i + 1][0]) : new Date(end.getTime() + 864e5);
+    for (let t = new Date(h[i][0]); t < stop; t = new Date(t.getTime() + 864e5))
+      out.push([t.toISOString().slice(0, 10), h[i][1], h[i][2]]);
+  }
+  return out;
+}
+
+function open(id) {
+  const p = DB.products[id]; if (!p) return;
+  dName.textContent = p.name; dLink.href = p.url;
+  const pts = daily(p);
+  dRows.innerHTML = [...p.history].reverse().map(h => `<tr><td>${h[0]}</td><td>${KD(h[1])}</td><td>${KD(h[2])}</td></tr>`).join('');
+  chart && chart.destroy();
+  chart = new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: { labels: pts.map(x => x[0]), datasets: [
+      { label: 'السعر', data: pts.map(x => x[1]), stepped: true, borderColor: '#0b6bcb', pointRadius: 0, borderWidth: 2 },
+      { label: 'السعر قبل الخصم المعروض', data: pts.map(x => x[2]), stepped: true, borderColor: '#c62828', borderDash: [5, 4], pointRadius: 2, borderWidth: 1.5, spanGaps: false },
+    ]},
+    options: { animation: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { reverse: true, ticks: { maxTicksLimit: 8 } }, y: { position: 'right' } },
+      plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${KD(c.parsed.y)}` } } } }
+  });
+  dlg.showModal();
+}
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b)); tab = b.dataset.tab; render();
+});
+['q', 'cat', 'sort'].forEach(id => document.getElementById(id).addEventListener('input', render));
+list.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) open(r.dataset.id); });
+load();
+</script>
+</body>
+</html>

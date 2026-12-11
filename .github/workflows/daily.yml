@@ -1,0 +1,59 @@
+name: Daily Xcite prices
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # every day 06:17 Kuwait time
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "scrape or discover (prints all category links)"
+        default: scrape
+
+permissions:
+  contents: write
+
+concurrency: daily-prices
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Discover categories
+        if: github.event.inputs.mode == 'discover'
+        run: python scraper/scrape.py discover
+
+      - name: Scrape
+        if: github.event.inputs.mode != 'discover'
+        run: python scraper/scrape.py
+
+      - name: Analyze
+        if: github.event.inputs.mode != 'discover'
+        run: python scraper/analyze.py
+
+      - name: Save data
+        if: github.event.inputs.mode != 'discover'
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add docs/data
+          git diff --cached --quiet || git commit -m "Prices $(date -u +%F)"
+          git push
+
+      - name: Upload debug files if scraping found nothing
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: debug/

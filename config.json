@@ -1,0 +1,13 @@
+{
+  "_note": "Add or remove categories here. Run the workflow once with mode=discover to print every category link on the site.",
+  "categories": [
+    { "name": "لابتوبات", "url": "https://www.xcite.com/laptops/c" },
+    { "name": "جوالات", "url": "https://www.xcite.com/mobile-phones/c" },
+    { "name": "تلفزيونات", "url": "https://www.xcite.com/televisions/c" },
+    { "name": "ألعاب", "url": "https://www.xcite.com/gaming/c" }
+  ],
+  "max_pages": 60,
+  "delay_seconds": 2,
+  "alert_lookback_days": 30,
+  "alert_min_raise_pct": 5
+}
