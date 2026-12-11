@@ -31,6 +31,7 @@ PRICE_PATTERNS = [
 WAS_PATTERNS = [
     re.compile(r'line-through[^>]*>\s*([\d,]+\.\d{1,3})\s*KD', re.I),
 ]
+OOS_LABEL = re.compile(r'>\s*(Out of stock online|Out Of Stock|Out of stock|Discontinued|pdp_product_outofstock_label|pdp_product_discontinued_label)\s*<')
 KD = re.compile(r'([\d,]+\.\d{1,3})\s*(?:KD|K\.D|د\.ك)')
 
 
@@ -134,7 +135,7 @@ async def product_history(session, sem, url, ts):
                 continue
             price, was, how = extract(html)
             avail = re.search(r'itemprop="availability"\s+content="[^"]*/(\w+)"', html, re.I)
-            if avail and avail.group(1).lower() in ("outofstock", "soldout", "discontinued"):
+            if (avail and avail.group(1).lower() in ("outofstock", "soldout", "discontinued")) or OOS_LABEL.search(html):
                 continue  # an out-of-stock page's price is not a real selling price
             if price:
                 out.append([f"{t[:4]}-{t[4:6]}-{t[6:8]}", round(price, 3), round(was, 3) if was else None, "a"])
@@ -148,8 +149,8 @@ def merge(p, points):
     old = [x for x in points if x[0] < first_live]
     combined = sorted(old + today, key=lambda x: x[0])
     h = []
-    for x in combined:  # keep only changes
-        if h and h[-1][1:3] == x[1:3]:
+    for x in combined:  # drop archive points that repeat the previous price; never drop live points
+        if h and h[-1][1:3] == x[1:3] and len(x) > 3 and x[3] == "a":
             continue
         h.append(x)
     p["history"] = h
